@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IDDFS and IDA* Visualizer</title>
+  <style>
+    :root {
+      --ink: #17211b;
+      --muted: #5d6a61;
+      --paper: #fff9ea;
+      --paper-strong: #fff3c7;
+      --leaf: #274f3c;
+      --leaf-soft: #d7ead7;
+      --clay: #d96f32;
+      --clay-soft: #ffe0c9;
+      --sky: #356a86;
+      --sky-soft: #d9edf4;
+      --rose: #b64055;
+      --line: rgba(23, 33, 27, 0.16);
+      --shadow: 0 24px 70px rgba(27, 40, 31, 0.18);
+      --radius-lg: 28px;
+      --radius-md: 18px;
+      --radius-sm: 12px;
+      font-family: Georgia, "Times New Roman", serif;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      min-height: 100vh;
+      margin: 0;
+      color: var(--ink);
+      background:
+        radial-gradient(circle at 13% 10%, rgba(217, 111, 50, 0.22), transparent 30%),
+        radial-gradient(circle at 86% 8%, rgba(53, 106, 134, 0.22), transparent 27%),
+        linear-gradient(135deg, #fbf1d2 0%, #f8e5bb 42%, #d9e7cc 100%);
+    }
+
+    body::before {
+      position: fixed;
+      inset: 0;
+      z-index: -1;
+      pointer-events: none;
+      content: "";
+      background-image:
+        linear-gradient(rgba(23, 33, 27, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(23, 33, 27, 0.05) 1px, transparent 1px);
+      background-size: 34px 34px;
+      mask-image: linear-gradient(to bottom, rgba(0, 0, 0, 0.75), transparent);
+    }
+
+    button,
+    select {
+      font: inherit;
+    }
+
+    .page {
+      width: min(1180px, calc(100% - 32px));
+      margin: 0 auto;
+      padding: 34px 0 44px;
+    }
+
+    .hero {
+      display: grid;
+      grid-template-columns: minmax(0, 1.25fr) minmax(320px, 0.75fr);
+      gap: 22px;
+      align-items: stretch;
+      margin-bottom: 22px;
+    }
+
+    .hero-card,
+    .controls-card,
+    .board,
+    .panel,
+    .legend-card {
+      border: 1px solid rgba(23, 33, 27, 0.12);
+      box-shadow: var(--shadow);
+      background: rgba(255, 249, 234, 0.86);
+      backdrop-filter: blur(14px);
+    }
+
+    .hero-card {
+      position: relative;
+      overflow: hidden;
+      padding: 34px;
+      border-radius: var(--radius-lg);
+    }
+
+    .hero-card::after {
+      position: absolute;
+      right: -70px;
+      bottom: -90px;
+      width: 260px;
+      height: 260px;
+      border-radius: 45% 55% 56% 44%;
+      content: "";
+      background: rgba(39, 79, 60, 0.13);
+      transform: rotate(-16deg);
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      padding: 8px 12px;
+      margin: 0 0 16px;
+      color: #fff;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: var(--leaf);
+      border-radius: 999px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.76rem;
+      font-weight: 700;
+    }
+
+    h1 {
+      max-width: 780px;
+      margin: 0;
+      font-size: clamp(2.5rem, 6vw, 5.8rem);
+      line-height: 0.9;
+      letter-spacing: -0.075em;
+    }
+
+    .hero-card p {
+      max-width: 720px;
+      margin: 22px 0 0;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 1.06rem;
+      line-height: 1.65;
+    }
+
+    .controls-card {
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 18px;
+      padding: 24px;
+      border-radius: var(--radius-lg);
+    }
+
+    .field {
+      display: grid;
+      gap: 8px;
+    }
+
+    .field label,
+    .section-label {
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.78rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    select {
+      width: 100%;
+      padding: 13px 14px;
+      color: var(--ink);
+      background: #fffdf4;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      outline: none;
+    }
+
+    .mode-toggle {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      padding: 6px;
+      background: rgba(23, 33, 27, 0.07);
+      border-radius: 999px;
+    }
+
+    .mode-toggle button,
+    .control-row button {
+      cursor: pointer;
+      border: 0;
+      transition: transform 160ms ease, background 160ms ease, color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .mode-toggle button {
+      padding: 11px 14px;
+      color: var(--muted);
+      background: transparent;
+      border-radius: 999px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-weight: 800;
+    }
+
+    .mode-toggle button.active {
+      color: #fff;
+      background: var(--ink);
+      box-shadow: 0 10px 28px rgba(23, 33, 27, 0.2);
+    }
+
+    .control-row {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+
+    .control-row button {
+      padding: 12px 10px;
+      color: #fffdf4;
+      background: var(--clay);
+      border-radius: var(--radius-sm);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-weight: 800;
+    }
+
+    .control-row button.secondary {
+      color: var(--ink);
+      background: #fffdf4;
+      border: 1px solid var(--line);
+    }
+
+    .control-row button:hover,
+    .mode-toggle button:hover {
+      transform: translateY(-1px);
+    }
+
+    .control-row button:disabled {
+      cursor: not-allowed;
+      opacity: 0.45;
+      transform: none;
+    }
+
+    .speed-row {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.92rem;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--leaf);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.85fr);
+      gap: 22px;
+    }
+
+    .board {
+      position: relative;
+      overflow: hidden;
+      min-height: 620px;
+      padding: 22px;
+      border-radius: var(--radius-lg);
+    }
+
+    .board-header {
+      position: relative;
+      z-index: 2;
+      display: flex;
+      gap: 16px;
+      align-items: start;
+      justify-content: space-between;
+      margin-bottom: 10px;
+    }
+
+    .board-title h2 {
+      margin: 0;
+      font-size: clamp(1.8rem, 3vw, 3.15rem);
+      line-height: 0.95;
+      letter-spacing: -0.045em;
+    }
+
+    .board-title p {
+      max-width: 620px;
+      margin: 10px 0 0;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      line-height: 1.5;
+    }
+
+    .metric-strip {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(82px, 1fr));
+      gap: 8px;
+      min-width: 290px;
+    }
+
+    .metric {
+      padding: 11px;
+      background: rgba(255, 253, 244, 0.8);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+    }
+
+    .metric span {
+      display: block;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .metric strong {
+      display: block;
+      margin-top: 5px;
+      font-size: 1.4rem;
+      line-height: 1;
+    }
+
+    .graph-wrap {
+      position: relative;
+      height: 500px;
+      margin-top: 16px;
+      background:
+        radial-gradient(circle at 50% 48%, rgba(255, 255, 255, 0.8), transparent 46%),
+        linear-gradient(135deg, rgba(255, 253, 244, 0.75), rgba(255, 243, 199, 0.48));
+      border: 1px solid rgba(23, 33, 27, 0.1);
+      border-radius: 22px;
+    }
+
+    svg {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+
+    .edge {
+      stroke: rgba(23, 33, 27, 0.32);
+      stroke-width: 3;
+      transition: stroke 180ms ease, stroke-width 180ms ease, opacity 180ms ease;
+    }
+
+    .edge.path {
+      stroke: var(--leaf);
+      stroke-width: 7;
+      filter: drop-shadow(0 5px 6px rgba(39, 79, 60, 0.22));
+    }
+
+    .edge-label {
+      fill: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.78rem;
+      font-weight: 800;
+      paint-order: stroke;
+      stroke: rgba(255, 249, 234, 0.9);
+      stroke-width: 5;
+    }
+
+    .node {
+      cursor: default;
+      transition: transform 180ms ease;
+    }
+
+    .node circle {
+      fill: #fffdf4;
+      stroke: var(--ink);
+      stroke-width: 3;
+      transition: fill 180ms ease, stroke 180ms ease, stroke-width 180ms ease, filter 180ms ease;
+    }
+
+    .node text {
+      fill: var(--ink);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-weight: 900;
+      pointer-events: none;
+    }
+
+    .node .heuristic {
+      fill: var(--muted);
+      font-size: 0.68rem;
+      font-weight: 700;
+    }
+
+    .node.start circle {
+      fill: var(--sky-soft);
+      stroke: var(--sky);
+    }
+
+    .node.goal circle {
+      fill: var(--leaf-soft);
+      stroke: var(--leaf);
+    }
+
+    .node.frontier circle {
+      fill: var(--paper-strong);
+      stroke: #96751a;
+    }
+
+    .node.current {
+      transform: scale(1.08);
+    }
+
+    .node.current circle {
+      fill: var(--clay-soft);
+      stroke: var(--clay);
+      stroke-width: 5;
+      filter: drop-shadow(0 10px 12px rgba(217, 111, 50, 0.28));
+    }
+
+    .node.visited circle {
+      fill: #f7e7d7;
+      stroke: #9f7356;
+    }
+
+    .node.pruned circle {
+      fill: #efd1d7;
+      stroke: var(--rose);
+      stroke-dasharray: 6 4;
+    }
+
+    .node.solution circle {
+      fill: #d7ead7;
+      stroke: var(--leaf);
+      stroke-width: 5;
+      filter: drop-shadow(0 9px 12px rgba(39, 79, 60, 0.24));
+    }
+
+    .side {
+      display: grid;
+      gap: 18px;
+    }
+
+    .panel,
+    .legend-card {
+      padding: 22px;
+      border-radius: var(--radius-lg);
+    }
+
+    .panel h3,
+    .legend-card h3 {
+      margin: 0 0 10px;
+      font-size: 1.45rem;
+      letter-spacing: -0.03em;
+    }
+
+    .step-card {
+      min-height: 184px;
+      padding: 18px;
+      background: #fffdf4;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+    }
+
+    .step-card .tag {
+      display: inline-flex;
+      padding: 6px 10px;
+      margin-bottom: 12px;
+      color: #fff;
+      background: var(--sky);
+      border-radius: 999px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.74rem;
+      font-weight: 900;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+    }
+
+    .step-card p {
+      margin: 0;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 1rem;
+      line-height: 1.58;
+    }
+
+    .formula {
+      padding: 14px 16px;
+      margin-top: 12px;
+      color: var(--ink);
+      background: rgba(39, 79, 60, 0.08);
+      border-left: 5px solid var(--leaf);
+      border-radius: 12px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-weight: 800;
+      line-height: 1.5;
+    }
+
+    .timeline {
+      display: grid;
+      gap: 8px;
+      max-height: 286px;
+      padding-right: 6px;
+      overflow: auto;
+    }
+
+    .timeline-item {
+      display: grid;
+      grid-template-columns: 34px 1fr;
+      gap: 10px;
+      align-items: start;
+      padding: 10px;
+      color: var(--muted);
+      background: rgba(255, 253, 244, 0.7);
+      border: 1px solid transparent;
+      border-radius: 14px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.9rem;
+      line-height: 1.38;
+    }
+
+    .timeline-item.active {
+      color: var(--ink);
+      background: var(--paper-strong);
+      border-color: rgba(217, 111, 50, 0.42);
+    }
+
+    .timeline-index {
+      display: grid;
+      width: 28px;
+      height: 28px;
+      place-items: center;
+      color: #fff;
+      background: var(--ink);
+      border-radius: 50%;
+      font-size: 0.78rem;
+      font-weight: 900;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 9px;
+    }
+
+    .legend-item {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      color: var(--muted);
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      font-size: 0.88rem;
+    }
+
+    .dot {
+      width: 17px;
+      height: 17px;
+      border: 2px solid var(--ink);
+      border-radius: 50%;
+      background: #fffdf4;
+      flex: 0 0 auto;
+    }
+
+    .dot.current {
+      background: var(--clay-soft);
+      border-color: var(--clay);
+    }
+
+    .dot.frontier {
+      background: var(--paper-strong);
+      border-color: #96751a;
+    }
+
+    .dot.visited {
+      background: #f7e7d7;
+      border-color: #9f7356;
+    }
+
+    .dot.pruned {
+      background: #efd1d7;
+      border-color: var(--rose);
+    }
+
+    .dot.solution {
+      background: var(--leaf-soft);
+      border-color: var(--leaf);
+    }
+
+    .compare {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 12px;
+    }
+
+    .compare-card {
+      padding: 14px;
+      background: rgba(255, 253, 244, 0.72);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      font-family: "Trebuchet MS", Verdana, sans-serif;
+      line-height: 1.45;
+    }
+
+    .compare-card strong {
+      display: block;
+      margin-bottom: 6px;
+      color: var(--ink);
+    }
+
+    .compare-card span {
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+
+    @media (max-width: 920px) {
+      .hero,
+      .layout {
+        grid-template-columns: 1fr;
+      }
+
+      .board-header {
+        display: grid;
+      }
+
+      .metric-strip {
+        min-width: 0;
+      }
+
+      .graph-wrap {
+        height: 430px;
+      }
+    }
+
+    @media (max-width: 620px) {
+      .page {
+        width: min(100% - 20px, 1180px);
+        padding-top: 18px;
+      }
+
+      .hero-card,
+      .controls-card,
+      .board,
+      .panel,
+      .legend-card {
+        border-radius: 20px;
+      }
+
+      .hero-card,
+      .controls-card,
+      .board,
+      .panel,
+      .legend-card {
+        padding: 18px;
+      }
+
+      .control-row,
+      .compare,
+      .legend-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .metric-strip {
+        grid-template-columns: 1fr;
+      }
+
+      .graph-wrap {
+        height: 380px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="hero">
+      <article class="hero-card">
+        <div class="eyebrow">Tree Search Lab</div>
+        <h1>IDDFS vs IDA*</h1>
+        <p>
+          Watch the two algorithms search the same graph. IDDFS raises a depth limit and cares about
+          how many moves deep the goal is. IDA* raises an f-cost threshold and uses a heuristic to
+          avoid expensive-looking paths.
+        </p>
+      </article>
+
+      <aside class="controls-card" aria-label="Visualizer controls">
+        <div class="field">
+          <label for="scenario">Scenario</label>
+          <select id="scenario">
+            <option value="expensive-direct">Expensive direct vs cheap indirect</option>
+            <option value="multiple-goals">Multiple goals: depth vs cost</option>
+            <option value="dead-ends">Dead ends and heuristic pruning</option>
+          </select>
+        </div>
+
+        <div class="field">
+          <div class="section-label">Algorithm</div>
+          <div class="mode-toggle">
+            <button class="active" type="button" data-mode="iddfs">IDDFS</button>
+            <button type="button" data-mode="ida">IDA*</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="section-label">Playback</div>
+          <div class="control-row">
+            <button type="button" id="prev" class="secondary">Back</button>
+            <button type="button" id="play">Play</button>
+            <button type="button" id="next" class="secondary">Step</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <div class="control-row">
+            <button type="button" id="reset" class="secondary">Reset</button>
+          </div>
+          <div class="speed-row">
+            <span>Slow</span>
+            <input id="speed" type="range" min="350" max="1600" value="850" />
+            <span>Fast</span>
+          </div>
+        </div>
+      </aside>
+    </section>
+
+    <section class="layout">
+      <article class="board">
+        <header class="board-header">
+          <div class="board-title">
+            <h2 id="board-title">Depth limit search</h2>
+            <p id="board-subtitle">IDDFS restarts DFS with a larger maximum depth until it reaches a goal.</p>
+          </div>
+          <div class="metric-strip">
+            <div class="metric">
+              <span id="metric-a-label">Limit</span>
+              <strong id="metric-a">0</strong>
+            </div>
+            <div class="metric">
+              <span>Created</span>
+              <strong id="metric-created">0</strong>
+            </div>
+            <div class="metric">
+              <span>Path cost</span>
+              <strong id="metric-cost">-</strong>
+            </div>
+          </div>
+        </header>
+
+        <div class="graph-wrap">
+          <svg id="graph" viewBox="-50 0 900 520" role="img" aria-label="Search graph visualization"></svg>
+        </div>
+      </article>
+
+      <aside class="side">
+        <section class="panel">
+          <h3>Current Step</h3>
+          <div class="step-card">
+            <div class="tag" id="step-tag">Ready</div>
+            <p id="step-text">Choose an algorithm, then press Step or Play.</p>
+            <div class="formula" id="formula">IDDFS: try depth 0, then 1, then 2...</div>
+          </div>
+        </section>
+
+        <section class="panel">
+          <h3>Timeline</h3>
+          <div id="timeline" class="timeline" aria-live="polite"></div>
+        </section>
+
+        <section class="legend-card">
+          <h3>Legend</h3>
+          <div class="legend-grid">
+            <div class="legend-item"><span class="dot current"></span>Current node</div>
+            <div class="legend-item"><span class="dot frontier"></span>On stack</div>
+            <div class="legend-item"><span class="dot visited"></span>Expanded</div>
+            <div class="legend-item"><span class="dot pruned"></span>Pruned</div>
+            <div class="legend-item"><span class="dot solution"></span>Final path</div>
+            <div class="legend-item"><span class="dot"></span>Unseen</div>
+          </div>
+        </section>
+      </aside>
+    </section>
+
+    <section class="panel" style="margin-top: 22px;">
+      <h3>What To Notice</h3>
+      <div class="compare">
+        <div class="compare-card">
+          <strong>IDDFS</strong>
+          <span>Uses depth as the budget. It is memory-light and complete on finite branching graphs, but it may revisit the same nodes many times across increasing limits.</span>
+        </div>
+        <div class="compare-card">
+          <strong>IDA*</strong>
+          <span>Uses f(n)=g(n)+h(n) as the budget. It behaves like DFS, but prunes paths whose estimated total cost is above the current threshold.</span>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const scenarios = {
+      "expensive-direct": {
+        name: "Expensive direct vs cheap indirect",
+        start: "1",
+        goals: ["4"],
+        nodes: {
+          "1": { x: 130, y: 260, h: 3 },
+          "2": { x: 360, y: 150, h: 2 },
+          "3": { x: 585, y: 150, h: 1 },
+          "4": { x: 780, y: 260, h: 0 },
+          "5": { x: 360, y: 365, h: 6 },
+          "6": { x: 585, y: 365, h: 5 }
+        },
+        edges: [
+          ["1", "4", 100],
+          ["1", "2", 1],
+          ["2", "3", 1],
+          ["3", "4", 1],
+          ["1", "5", 8],
+          ["5", "6", 8],
+          ["6", "4", 8]
+        ],
+        note: "IDDFS will find the one-move path 1 -> 4 even though it costs 100. IDA* prefers the cheaper path 1 -> 2 -> 3 -> 4."
+      },
+      "multiple-goals": {
+        name: "Multiple goals: depth vs cost",
+        start: "1",
+        goals: ["5", "8", "12"],
+        nodes: {
+          "1": { x: 105, y: 260, h: 4 },
+          "2": { x: 275, y: 105, h: 3 },
+          "3": { x: 430, y: 105, h: 2 },
+          "4": { x: 585, y: 105, h: 1 },
+          "5": { x: 740, y: 105, h: 0 },
+          "6": { x: 275, y: 260, h: 6 },
+          "7": { x: 495, y: 260, h: 2 },
+          "8": { x: 740, y: 260, h: 0 },
+          "9": { x: 275, y: 420, h: 10 },
+          "10": { x: 430, y: 420, h: 7 },
+          "11": { x: 585, y: 420, h: 4 },
+          "12": { x: 740, y: 420, h: 0 }
+        },
+        edges: [
+          ["1", "2", 1], ["2", "3", 1], ["3", "4", 1], ["4", "5", 1],
+          ["1", "6", 2], ["6", "7", 2], ["7", "8", 2],
+          ["1", "9", 3], ["9", "10", 3], ["10", "11", 3], ["11", "12", 3]
+        ],
+        note: "The shallowest goal is 8 at depth 3. The cheapest goal is 5 with cost 4."
+      },
+      "dead-ends": {
+        name: "Dead ends and heuristic pruning",
+        start: "A",
+        goals: ["G"],
+        nodes: {
+          "A": { x: 105, y: 255, h: 5 },
+          "B": { x: 265, y: 165, h: 4 },
+          "C": { x: 430, y: 165, h: 3 },
+          "D": { x: 595, y: 165, h: 2 },
+          "G": { x: 755, y: 255, h: 0 },
+          "X": { x: 265, y: 330, h: 9 },
+          "Y": { x: 430, y: 365, h: 8 },
+          "Z": { x: 595, y: 355, h: 7 },
+          "Q": { x: 755, y: 390, h: 10 }
+        },
+        edges: [
+          ["A", "B", 1], ["B", "C", 1], ["C", "D", 1], ["D", "G", 1],
+          ["A", "X", 1], ["B", "Y", 1], ["C", "Z", 1], ["Z", "Q", 1]
+        ],
+        note: "The lower branch looks close by depth, but its heuristic makes IDA* cut it off sooner."
+      }
+    };
+
+    const state = {
+      mode: "iddfs",
+      scenarioKey: "expensive-direct",
+      stepIndex: 0,
+      playing: false,
+      timer: null,
+      steps: []
+    };
+
+    const graphEl = document.querySelector("#graph");
+    const scenarioEl = document.querySelector("#scenario");
+    const timelineEl = document.querySelector("#timeline");
+    const stepTagEl = document.querySelector("#step-tag");
+    const stepTextEl = document.querySelector("#step-text");
+    const formulaEl = document.querySelector("#formula");
+    const boardTitleEl = document.querySelector("#board-title");
+    const boardSubtitleEl = document.querySelector("#board-subtitle");
+    const metricALabelEl = document.querySelector("#metric-a-label");
+    const metricAEl = document.querySelector("#metric-a");
+    const metricCreatedEl = document.querySelector("#metric-created");
+    const metricCostEl = document.querySelector("#metric-cost");
+    const playEl = document.querySelector("#play");
+    const nextEl = document.querySelector("#next");
+    const prevEl = document.querySelector("#prev");
+    const resetEl = document.querySelector("#reset");
+    const speedEl = document.querySelector("#speed");
+
+    function adjacency(scenario) {
+      const list = {};
+      Object.keys(scenario.nodes).forEach((id) => list[id] = []);
+      scenario.edges.forEach(([from, to, cost]) => {
+        list[from].push({ to, cost });
+      });
+      return list;
+    }
+
+    function edgeKey(a, b) {
+      return `${a}->${b}`;
+    }
+
+    function pathCost(path, scenario) {
+      if (!path || path.length < 2) return path ? 0 : null;
+      let total = 0;
+      for (let i = 0; i < path.length - 1; i += 1) {
+        const edge = scenario.edges.find(([from, to]) => from === path[i] && to === path[i + 1]);
+        total += edge ? edge[2] : 0;
+      }
+      return total;
+    }
+
+    function describePath(path) {
+      return path && path.length ? path.join(" -> ") : "-";
+    }
+
+    function makeStep(type, title, text, snapshot) {
+      return { type, title, text, ...snapshot };
+    }
+
+    function baseSnapshot(extra = {}) {
+      return {
+        current: null,
+        frontier: [],
+        visited: [],
+        pruned: [],
+        solution: [],
+        activeEdges: [],
+        created: 0,
+        budget: 0,
+        cost: null,
+        formula: "",
+        ...extra
+      };
+    }
+
+    function buildIDDFSSteps(scenario) {
+      const graph = adjacency(scenario);
+      const steps = [];
+      const maxDepth = Object.keys(scenario.nodes).length;
+      let totalCreated = 0;
+
+      steps.push(makeStep(
+        "setup",
+        "Setup",
+        `${scenario.note} IDDFS begins at depth limit 0 and restarts DFS whenever the limit grows.`,
+        baseSnapshot({ budget: 0, formula: "Depth limit = 0" })
+      ));
+
+      for (let limit = 0; limit <= maxDepth; limit += 1) {
+        const stack = [{ node: scenario.start, path: [scenario.start], depth: 0, cost: 0 }];
+        const expandedThisRound = new Set();
+        totalCreated += 1;
+
+        steps.push(makeStep(
+          "limit",
+          `Depth limit ${limit}`,
+          `Start a fresh depth-limited DFS. Nodes deeper than ${limit} are not expanded in this pass.`,
+          baseSnapshot({
+            frontier: stack.map((item) => item.node),
+            created: totalCreated,
+            budget: limit,
+            formula: `Only expand when depth < ${limit}`
+          })
+        ));
+
+        while (stack.length) {
+          const item = stack.pop();
+          expandedThisRound.add(item.node);
+
+          steps.push(makeStep(
+            "visit",
+            `Visit ${item.node}`,
+            `Pop ${item.node} from the stack at depth ${item.depth}. Path so far: ${describePath(item.path)}.`,
+            baseSnapshot({
+              current: item.node,
+              frontier: stack.map((entry) => entry.node),
+              visited: [...expandedThisRound],
+              created: totalCreated,
+              budget: limit,
+              cost: item.cost,
+              activeEdges: item.path.slice(1).map((node, index) => edgeKey(item.path[index], node)),
+              formula: `depth(${item.node}) = ${item.depth}, limit = ${limit}`
+            })
+          ));
+
+          if (scenario.goals.includes(item.node)) {
+            steps.push(makeStep(
+              "found",
+              "Goal found",
+              `IDDFS stops at ${item.node}. It found the shallowest goal for the current graph: ${describePath(item.path)}.`,
+              baseSnapshot({
+                current: item.node,
+                visited: [...expandedThisRound],
+                solution: item.path,
+                created: totalCreated,
+                budget: limit,
+                cost: item.cost,
+                activeEdges: item.path.slice(1).map((node, index) => edgeKey(item.path[index], node)),
+                formula: `Final path cost = ${item.cost}`
+              })
+            ));
+            return steps;
+          }
+
+          if (item.depth >= limit) {
+            steps.push(makeStep(
+              "cutoff",
+              `Cut off ${item.node}`,
+              `${item.node} is at the depth limit, so IDDFS does not generate its children in this pass.`,
+              baseSnapshot({
+                current: item.node,
+                pruned: [item.node],
+                frontier: stack.map((entry) => entry.node),
+                visited: [...expandedThisRound],
+                created: totalCreated,
+                budget: limit,
+                cost: item.cost,
+                formula: `depth(${item.node}) is not < ${limit}`
+              })
+            ));
+            continue;
+          }
+
+          const neighbors = [...graph[item.node]].reverse();
+          const generated = [];
+          neighbors.forEach(({ to, cost }) => {
+            if (!item.path.includes(to)) {
+              stack.push({
+                node: to,
+                path: [...item.path, to],
+                depth: item.depth + 1,
+                cost: item.cost + cost
+              });
+              generated.push(to);
+              totalCreated += 1;
+            }
+          });
+
+          steps.push(makeStep(
+            "expand",
+            `Expand ${item.node}`,
+            generated.length
+              ? `Push children onto the stack: ${generated.join(", ")}. DFS will explore the most recently pushed node next.`
+              : `${item.node} has no new children on this path.`,
+            baseSnapshot({
+              current: item.node,
+              frontier: stack.map((entry) => entry.node),
+              visited: [...expandedThisRound],
+              created: totalCreated,
+              budget: limit,
+              cost: item.cost,
+              formula: `Generated ${generated.length} child node${generated.length === 1 ? "" : "s"}`
+            })
+          ));
+        }
+      }
+
+      steps.push(makeStep(
+        "failed",
+        "No solution",
+        "The graph was exhausted without reaching a goal.",
+        baseSnapshot({ created: totalCreated, budget: maxDepth, formula: "No goal reached" })
+      ));
+      return steps;
+    }
+
+    function buildIDAStarSteps(scenario) {
+      const graph = adjacency(scenario);
+      const steps = [];
+      let threshold = scenario.nodes[scenario.start].h;
+      let totalCreated = 0;
+
+      steps.push(makeStep(
+        "setup",
+        "Setup",
+        `${scenario.note} IDA* starts with threshold h(start), then performs DFS while f(n)=g(n)+h(n) stays within that threshold.`,
+        baseSnapshot({
+          budget: threshold,
+          formula: `threshold = h(${scenario.start}) = ${threshold}`
+        })
+      ));
+
+      for (let iteration = 1; iteration <= Object.keys(scenario.nodes).length; iteration += 1) {
+        const stack = [{
+          node: scenario.start,
+          path: [scenario.start],
+          g: 0,
+          h: scenario.nodes[scenario.start].h,
+          f: scenario.nodes[scenario.start].h
+        }];
+        let nextThreshold = Infinity;
+        const expandedThisRound = new Set();
+        totalCreated += 1;
+
+        steps.push(makeStep(
+          "threshold",
+          `Threshold ${threshold}`,
+          `Begin a DFS pass. Any node with f(n) above ${threshold} is pruned, and the smallest exceeded f-value becomes the next threshold.`,
+          baseSnapshot({
+            frontier: stack.map((item) => item.node),
+            created: totalCreated,
+            budget: threshold,
+            formula: `Allowed: f(n) <= ${threshold}`
+          })
+        ));
+
+        while (stack.length) {
+          const item = stack.pop();
+          expandedThisRound.add(item.node);
+
+          steps.push(makeStep(
+            "visit",
+            `Evaluate ${item.node}`,
+            `Pop ${item.node}. Its values are g=${item.g}, h=${item.h}, so f=${item.f}.`,
+            baseSnapshot({
+              current: item.node,
+              frontier: stack.map((entry) => entry.node),
+              visited: [...expandedThisRound],
+              created: totalCreated,
+              budget: threshold,
+              cost: item.g,
+              activeEdges: item.path.slice(1).map((node, index) => edgeKey(item.path[index], node)),
+              formula: `f(${item.node}) = g + h = ${item.g} + ${item.h} = ${item.f}`
+            })
+          ));
+
+          if (item.f > threshold) {
+            nextThreshold = Math.min(nextThreshold, item.f);
+            steps.push(makeStep(
+              "prune",
+              `Prune ${item.node}`,
+              `${item.node} is over the current threshold. Save ${item.f} as a candidate for the next threshold.`,
+              baseSnapshot({
+                current: item.node,
+                pruned: [item.node],
+                frontier: stack.map((entry) => entry.node),
+                visited: [...expandedThisRound],
+                created: totalCreated,
+                budget: threshold,
+                cost: item.g,
+                formula: `${item.f} > ${threshold}, next threshold <= ${nextThreshold}`
+              })
+            ));
+            continue;
+          }
+
+          if (scenario.goals.includes(item.node)) {
+            steps.push(makeStep(
+              "found",
+              "Goal found",
+              `IDA* stops at ${item.node}. Because the threshold grows by f-cost, this path is cost-aware: ${describePath(item.path)}.`,
+              baseSnapshot({
+                current: item.node,
+                visited: [...expandedThisRound],
+                solution: item.path,
+                created: totalCreated,
+                budget: threshold,
+                cost: item.g,
+                activeEdges: item.path.slice(1).map((node, index) => edgeKey(item.path[index], node)),
+                formula: `Final path cost = ${item.g}`
+              })
+            ));
+            return steps;
+          }
+
+          const neighbors = [...graph[item.node]].reverse();
+          const generated = [];
+          neighbors.forEach(({ to, cost }) => {
+            if (!item.path.includes(to)) {
+              const g = item.g + cost;
+              const h = scenario.nodes[to].h;
+              const f = g + h;
+              stack.push({ node: to, path: [...item.path, to], g, h, f });
+              generated.push(`${to} (f=${f})`);
+              totalCreated += 1;
+            }
+          });
+
+          steps.push(makeStep(
+            "expand",
+            `Expand ${item.node}`,
+            generated.length
+              ? `Push children: ${generated.join(", ")}. They will be checked against the same threshold when popped.`
+              : `${item.node} has no new children on this path.`,
+            baseSnapshot({
+              current: item.node,
+              frontier: stack.map((entry) => entry.node),
+              visited: [...expandedThisRound],
+              created: totalCreated,
+              budget: threshold,
+              cost: item.g,
+              formula: `Threshold still ${threshold}`
+            })
+          ));
+        }
+
+        if (!Number.isFinite(nextThreshold)) break;
+        threshold = nextThreshold;
+      }
+
+      steps.push(makeStep(
+        "failed",
+        "No solution",
+        "The graph was exhausted without reaching a goal.",
+        baseSnapshot({ created: totalCreated, budget: threshold, formula: "No goal reached" })
+      ));
+      return steps;
+    }
+
+    function renderGraph() {
+      const scenario = scenarios[state.scenarioKey];
+      const step = state.steps[state.stepIndex] || baseSnapshot();
+      const solutionSet = new Set(step.solution);
+      const frontierSet = new Set(step.frontier);
+      const visitedSet = new Set(step.visited);
+      const prunedSet = new Set(step.pruned);
+      const activeEdgeSet = new Set(step.activeEdges);
+      const goalSet = new Set(scenario.goals);
+
+      const edges = scenario.edges.map(([from, to, cost]) => {
+        const a = scenario.nodes[from];
+        const b = scenario.nodes[to];
+        const key = edgeKey(from, to);
+        const mx = (a.x + b.x) / 2;
+        const my = (a.y + b.y) / 2;
+        return `
+          <line class="edge ${activeEdgeSet.has(key) ? "path" : ""}" x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" />
+          <text class="edge-label" x="${mx}" y="${my - 8}" text-anchor="middle">${cost}</text>
+        `;
+      }).join("");
+
+      const nodes = Object.entries(scenario.nodes).map(([id, node]) => {
+        const classes = ["node"];
+        if (id === scenario.start) classes.push("start");
+        if (goalSet.has(id)) classes.push("goal");
+        if (visitedSet.has(id)) classes.push("visited");
+        if (frontierSet.has(id)) classes.push("frontier");
+        if (prunedSet.has(id)) classes.push("pruned");
+        if (solutionSet.has(id)) classes.push("solution");
+        if (step.current === id) classes.push("current");
+
+        return `
+          <g class="${classes.join(" ")}" transform="translate(${node.x} ${node.y})">
+            <circle r="30"></circle>
+            <text y="4" text-anchor="middle" font-size="17">${id}</text>
+            <text class="heuristic" y="48" text-anchor="middle">h=${node.h}</text>
+          </g>
+        `;
+      }).join("");
+
+      graphEl.innerHTML = edges + nodes;
+    }
+
+    function renderTimeline() {
+      timelineEl.innerHTML = state.steps.map((step, index) => `
+        <div class="timeline-item ${index === state.stepIndex ? "active" : ""}">
+          <div class="timeline-index">${index}</div>
+          <div><strong>${step.title}</strong><br>${step.text}</div>
+        </div>
+      `).join("");
+
+      const active = timelineEl.querySelector(".active");
+      if (active) active.scrollIntoView({ block: "nearest" });
+    }
+
+    function renderDetails() {
+      const step = state.steps[state.stepIndex] || baseSnapshot();
+      const isIddfs = state.mode === "iddfs";
+      const scenario = scenarios[state.scenarioKey];
+      const finalCost = step.solution.length ? pathCost(step.solution, scenario) : step.cost;
+
+      boardTitleEl.textContent = isIddfs ? "Depth limit search" : "Cost threshold search";
+      boardSubtitleEl.textContent = isIddfs
+        ? "IDDFS restarts DFS with a larger maximum depth until it reaches a goal."
+        : "IDA* restarts DFS with a larger f-cost threshold until a goal is allowed through.";
+      metricALabelEl.textContent = isIddfs ? "Limit" : "Threshold";
+      metricAEl.textContent = step.budget ?? "-";
+      metricCreatedEl.textContent = step.created ?? 0;
+      metricCostEl.textContent = Number.isFinite(finalCost) ? finalCost : "-";
+
+      stepTagEl.textContent = step.title || "Ready";
+      stepTextEl.textContent = step.text || "Choose an algorithm, then press Step or Play.";
+      formulaEl.textContent = step.formula || (isIddfs ? "IDDFS: depth <= limit" : "IDA*: f(n)=g(n)+h(n)");
+
+      prevEl.disabled = state.stepIndex === 0;
+      nextEl.disabled = state.stepIndex >= state.steps.length - 1;
+      playEl.textContent = state.playing ? "Pause" : "Play";
+    }
+
+    function render() {
+      renderGraph();
+      renderDetails();
+      renderTimeline();
+    }
+
+    function rebuildSteps() {
+      pause();
+      const scenario = scenarios[state.scenarioKey];
+      state.steps = state.mode === "iddfs" ? buildIDDFSSteps(scenario) : buildIDAStarSteps(scenario);
+      state.stepIndex = 0;
+      render();
+    }
+
+    function nextStep() {
+      if (state.stepIndex < state.steps.length - 1) {
+        state.stepIndex += 1;
+        render();
+      } else {
+        pause();
+      }
+    }
+
+    function prevStep() {
+      if (state.stepIndex > 0) {
+        state.stepIndex -= 1;
+        render();
+      }
+    }
+
+    function pause() {
+      state.playing = false;
+      if (state.timer) clearInterval(state.timer);
+      state.timer = null;
+      playEl.textContent = "Play";
+    }
+
+    function play() {
+      state.playing = true;
+      playEl.textContent = "Pause";
+      state.timer = setInterval(nextStep, Number(speedEl.max) + Number(speedEl.min) - Number(speedEl.value));
+    }
+
+    scenarioEl.addEventListener("change", (event) => {
+      state.scenarioKey = event.target.value;
+      rebuildSteps();
+    });
+
+    document.querySelectorAll("[data-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll("[data-mode]").forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        state.mode = button.dataset.mode;
+        rebuildSteps();
+      });
+    });
+
+    nextEl.addEventListener("click", nextStep);
+    prevEl.addEventListener("click", prevStep);
+    resetEl.addEventListener("click", rebuildSteps);
+    playEl.addEventListener("click", () => state.playing ? pause() : play());
+    speedEl.addEventListener("input", () => {
+      if (state.playing) {
+        pause();
+        play();
+      }
+    });
+
+    rebuildSteps();
+  </script>
+</body>
+</html>
